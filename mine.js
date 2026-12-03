@@ -14,7 +14,7 @@ import { locationFormHTML, mountLocation } from "./location.js";
 import { openDrawer } from "./drawer.js";
 import { canReport, canConfirm, canReportFound, reportFound, reportProblem, openReportFor, confirmOne, confirmAll, lastConfirmation } from "./problems.js";
 
-export const myItems = () => S.inv.filter((r) => S.me && String(r[I.assignedTo] || "") === String(S.me[U.edison]) && (r[I.tag] || r[I.item]));
+export const myItems = () => S.inv.filter((r) => S.me && S.me[U.edison] && String(r[I.assignedTo] || "") === String(S.me[U.edison]) && (r[I.tag] || r[I.item]));
 
 export function initMine() {
   $("#screen-mine").addEventListener("click", (e) => {

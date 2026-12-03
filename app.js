@@ -9,10 +9,11 @@
 
 import { CONFIG } from "./config.js";
 import { startSession } from "./shared/session.js";
+import { fetchOrgRole } from "./shared/arcgis-auth.js";
 import { queryAll, checkFieldNames } from "./shared/esri-client.js";
 import { $, $$ } from "./shared/util.js";
 import { setStatus, toast } from "./shared/ui.js";
-import { S, I, U, reindexUsers, reindexInv, isBlankRow, fullName } from "./state.js";
+import { S, I, U, reindexUsers, reindexInv, isBlankRow, fullName, resolveOptionalInvFields } from "./state.js";
 import * as perm from "./permissions.js";
 import { discoverLog, loadActivity, loadLists, initActivity } from "./activity.js";
 import { initInventory, renderInventory, applyUrlFilters } from "./inventory.js";
@@ -62,7 +63,7 @@ function updateBadges() {
   if (db && perm.isPropertyOfficer(S.me)) { const k = highIssueCount(); db.textContent = k; db.hidden = !k; }
   const b = $("#mine-badge");
   if (!b) return;
-  const n = S.inv.filter((r) => String(r[I.assignedTo] || "") === String(S.me[U.edison])).length;
+  const n = S.me[U.edison] ? S.inv.filter((r) => String(r[I.assignedTo] || "") === String(S.me[U.edison])).length : 0;
   b.textContent = n; b.hidden = !n;
 }
 
@@ -72,11 +73,12 @@ async function loadAll() {
   reindexUsers();
   const [uSchema, iSchema] = await Promise.all([
     checkFieldNames(CONFIG.USERS_LAYER_URL, "Users layer", Object.values(U)),
-    checkFieldNames(CONFIG.INVENTORY_LAYER_URL, "Inventory layer", Object.values(I)),
+    checkFieldNames(CONFIG.INVENTORY_LAYER_URL, "Inventory layer", Object.entries(I).filter(([k]) => !(k in (CONFIG.INV_FIELD_MATCH || {}))).map(([, f]) => f)),
   ]);
   S.oid.usr = uSchema.objectIdField;
   S.usersHasOwnerField = !!uSchema.fields.length && uSchema.fields.some((f) => f.name === U.propertyOwnerOf);
   S.oid.inv = iSchema.objectIdField;
+  resolveOptionalInvFields(iSchema.fields);
   const ownerField = (iSchema.fields || []).find((f) => f.name === I.propertyOwner);
   const cv = ownerField && ownerField.domain && ownerField.domain.codedValues;
   S.propertyOwners = cv ? cv.map((c) => ({ code: String(c.code), name: String(c.name) })).sort((a, b) => a.name.localeCompare(b.name)) : [];
@@ -104,6 +106,13 @@ async function loadLogAndLists() {
   await loadDeployments(); // never throws; sets S.deploy.error if the RESL layer can't be read
 }
 
+async function isAppAdmin() {
+  const roles = CONFIG.APP_ADMIN_ORG_ROLES || [];
+  if (!roles.length) return false;
+  try { return roles.includes(await fetchOrgRole()); }
+  catch (err) { console.warn("[access] Could not check the ArcGIS role:", err.message); return false; }
+}
+
 function blocked(message) {
   setStatus("");
   $("#not-provisioned-screen").hidden = false;
@@ -124,11 +133,24 @@ async function onReady({ me, profile }) {
   }
 
   const email = (profile.email || me.email || "").trim().toLowerCase();
-  const mine = S.users.find((u) => String(u[U.email] || "").trim().toLowerCase() === email);
-  if (!mine) return blocked(`Signed in as ${email}, but there is no matching person in the Users layer. Ask an Inventory Administrator to add you.`);
-  if (!perm.isActive(mine)) return blocked(`Your record (${fullName(mine)}) is marked inactive. Ask an Inventory Administrator to reactivate it.`);
+  let mine = S.users.find((u) => String(u[U.email] || "").trim().toLowerCase() === email);
+  if (!mine || !perm.isActive(mine)) {
+    // ArcGIS org administrators get in anyway, as an Inventory Administrator (see APP_ADMIN_ORG_ROLES).
+    if (await isAppAdmin()) {
+      mine = {
+        ...(mine || {}),
+        [U.full]: (mine && fullName(mine)) || profile.fullName || me.name || email,
+        [U.email]: (mine && mine[U.email]) || email,
+        [U.active]: "yes",
+        [U.permissions]: CONFIG.ROLE_PROPERTY_OFFICER,
+        _appAdmin: true,
+      };
+      console.info("[access] Signed in as an app administrator (ArcGIS org role) — no active Users record needed.");
+    } else if (!mine) return blocked(`Signed in as ${email}, but there is no matching person in the Users layer. Ask an Inventory Administrator to add you.`);
+    else return blocked(`Your record (${fullName(mine)}) is marked inactive. Ask an Inventory Administrator to reactivate it.`);
+  }
   S.me = mine;
-  $("#user-label").textContent = `${fullName(mine)} · ${perm.roleLabel(mine[U.permissions])}`;
+  $("#user-label").textContent = `${fullName(mine)} · ${mine._appAdmin ? "App administrator" : perm.roleLabel(mine[U.permissions])}`;
 
   Object.assign(S.actions, {
     refresh,

@@ -130,7 +130,9 @@ export const CONFIG = {
     receiving: "receiving", // original reception date
     quantity: "quantity",
     cost: "cost",
-    acquisition: "acquisition",
+    acquisition: "acquisition", // acquisition source (Purchase Order, Purchasing Card, Donation, …)
+    poNumber: "po_number", // purchase order number
+    grant: "grant", // grant the item was bought under
     color: "color",
     imei: "imei",
     partNumber: "part_number",
@@ -158,6 +160,10 @@ export const CONFIG = {
 
   ROLE_PROPERTY_OFFICER: "Property Officer", // the VALUE stored in the Users layer (shown as "Inventory Administrator")
   ROLE_LABELS: { "Property Officer": "Inventory Administrator" }, // what people see; change the value in the data later if you wish
+  // App administrators: ArcGIS accounts with one of these org roles get in as an Inventory
+  // Administrator even with no active record in the Users layer (a stand-in record, never saved).
+  // [] turns this off.
+  APP_ADMIN_ORG_ROLES: ["org_admin"],
   ROLE_MANAGER: "Manager",
   ROLE_NON_MANAGER: "Non-Manager",
   ROLES: ["Non-Manager", "Manager", "Property Officer"],
@@ -171,6 +177,14 @@ export const CONFIG = {
   STATUS_DEFAULTS: ["Active", "Inactive"],
   // The Survey123 form's choices: an Inactive item also gets one of these reasons.
   STATUS_REASONS: ["Surplus", "Transfer", "Lost or Damaged", "Return to Vendor", "Disposed", "Recalled"],
+  // The three fields above are looked up on the live layer when the app starts: if the configured
+  // name isn't there, the first field whose name or alias matches the pattern is used instead, and a
+  // field that isn't found at all is simply not shown. The console says what was matched.
+  INV_FIELD_MATCH: {
+    acquisition: "acqui(sition)?[ _]*(source|type|method)?$",
+    poNumber: "^p[ ._]*o[ ._]*(#|n(o|um|umber)?)?$|purchase[ _]*order[ _]*(#|n(o|um|umber))",
+    grant: "grant",
+  },
   ACQUISITIONS: ["Purchase Order", "Purchasing Card", "Donation", "State Transfer", "Federal", "VAM Purchase", "F and A"],
   // Every item in this inventory is non-consumable; the Survey123 form stores it as the category.
   DEFAULT_CATEGORY: "Non-Consumables",

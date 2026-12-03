@@ -10,6 +10,7 @@ import { listAttachments, attachmentUrl, addAttachment, deleteAttachments } from
 import {
   S, I, personName, userById, fullName, initials, itemTitle, itemMakeModel, groupsFor, fmtYmd, msToYmd,
   isRetired, needsAttention, placeText, categoryOptions, statusOptions, ownerName, ownerOptions,
+  hasInvField, invFieldControl, invFieldText, invFieldValue,
 } from "./state.js";
 import { updateInventory } from "./edits.js";
 import { logAndWarn, historyFor } from "./activity.js";
@@ -19,6 +20,13 @@ import { canEditAnything } from "./permissions.js";
 import { mobilizationCardHTML, openMobilizeDialog, openMobilizationDialog } from "./mobilize.js";
 import { auditsFor } from "./audit.js";
 import { canReport, canConfirm, reportProblem, openReportFor, confirmOne, lastConfirmation } from "./problems.js";
+
+// Acquisition source, PO number and grant: shown and edited only when the layer has the field.
+const FUNDING = () => [
+  { k: "acquisition", f: I.acquisition, label: "Acquisition source", choices: CONFIG.ACQUISITIONS || [] },
+  { k: "po", f: I.poNumber, label: "PO number" },
+  { k: "grant", f: I.grant, label: "Grant" },
+].filter((x) => hasInvField(x.f));
 
 let cur = null; // { oid, editing, loc, photos }
 
@@ -92,6 +100,7 @@ function render() {
         <dt>Property owner</dt><dd>${row[I.propertyOwner] ? esc(ownerName(row[I.propertyOwner])) : `<span class="sub">Not set</span>`}</dd>
         <dt>Make / model</dt><dd>${esc(itemMakeModel(row) || "—")}</dd>
         <dt>Serial</dt><dd>${esc(row[I.serial] || "—")}</dd>
+        ${FUNDING().map((x) => `<dt>${esc(x.label)}</dt><dd>${esc(invFieldText(x.f, row[x.f]) || "—")}</dd>`).join("")}
         <dt>Location</dt><dd>${esc(placeText(row) || "—")}${row[I.address] ? `<div class="sub">${esc([row[I.address], row[I.city], row[I.state], row[I.zip]].filter(Boolean).join(", "))}</div>` : ""}</dd>
         ${row[I.description] ? `<dt>Description</dt><dd>${esc(row[I.description])}</dd>` : ""}
       </dl>
@@ -142,6 +151,7 @@ function editForm(row, g) {
       <div class="two-col"><label>Serial number<input name="serial" value="${esc(row[I.serial])}" /></label><label>Status<input name="status" list="dl-stat" value="${esc(row[I.status])}" /></label></div>
       <label>Status change details<select name="reason"><option value="">—</option>${CONFIG.STATUS_REASONS.concat(row[I.statusReason] && !CONFIG.STATUS_REASONS.includes(row[I.statusReason]) ? [row[I.statusReason]] : []).map((c) => `<option ${c === row[I.statusReason] ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
       <label>Description<textarea name="description" rows="2">${esc(row[I.description])}</textarea></label>
+      ${FUNDING().length ? `<div class="two-col">${FUNDING().map((x) => `<label>${esc(x.label)}${invFieldControl(x.f, row[x.f], `name="${x.k}"`, x.choices)}</label>`).join("")}</div>` : ""}
       <label>Property owner<select name="owner"><option value="">(not set)</option>${ownerOptions().map((o) => `<option value="${esc(o.code)}" ${String(row[I.propertyOwner] || "").toLowerCase() === String(o.code).toLowerCase() ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></label>
       <datalist id="dl-cat">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
       <datalist id="dl-stat">${stats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
@@ -201,15 +211,17 @@ async function saveEdits(row, btn) {
   let statusNote = "", locNote = "";
 
   if (g.identity) {
-    const v = (n) => form.elements.namedItem(n).value.trim();
+    const v = (n) => (form.elements.namedItem(n)?.value ?? "").trim();
     if (!v("tag")) return toast("Tag number is required.", "error");
     const dup = S.inv.find((r) => r !== row && String(r[I.tag] || "").trim().toLowerCase() === v("tag").toLowerCase());
     if (dup) return toast(`Tag ${v("tag")} is already used by another item.`, "error");
     const map = { tag: I.tag, category: I.category, item: I.item, make: I.make, model: I.model, serial: I.serial, status: I.status, description: I.description, owner: I.propertyOwner, reason: I.statusReason };
     const labels = { tag: "tag", category: "category", item: "item", make: "make", model: "model", serial: "serial", description: "description" };
+    for (const x of FUNDING()) { map[x.k] = x.f; labels[x.k] = x.label.toLowerCase(); }
     for (const [k, f] of Object.entries(map)) {
+      if (!f || !form.elements.namedItem(k)) continue;
       if (v(k) !== String(row[f] ?? "").trim()) {
-        attrs[f] = v(k);
+        attrs[f] = invFieldValue(f, v(k));
         if (k === "reason") notes.push(`status details: ${row[f] || "(none)"} → ${v(k) || "(none)"}`);
         else if (k === "owner") notes.push(`property owner: ${ownerName(row[f]) || "(none)"} → ${ownerName(v(k)) || "(none)"}`);
         else if (k === "status") statusNote = `${row[f] || "(none)"} → ${v(k) || "(none)"}`;

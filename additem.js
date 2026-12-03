@@ -9,7 +9,7 @@ import { CONFIG } from "./config.js";
 import { esc } from "./shared/util.js";
 import { openModal, toast } from "./shared/ui.js";
 import { addAttachment } from "./shared/esri-client.js";
-import { S, I, statusOptions, ownerOptions, regionOptions, ymdToMs, todayYmd } from "./state.js";
+import { S, I, statusOptions, ownerOptions, regionOptions, ymdToMs, todayYmd, hasInvField, invFieldControl, invFieldValue } from "./state.js";
 import { addInventory, presetFor } from "./edits.js";
 import { logAndWarn } from "./activity.js";
 import { openAssignDialog } from "./assign.js";
@@ -31,6 +31,12 @@ export function openAddItem(prefill = {}) {
 function buildAddItem(prefill) {
   const stats = [...new Set([...(CONFIG.STATUS_DEFAULTS || []), ...statusOptions()])].filter((x) => !/^(in service|needs repair|retired)$/i.test(x) || S.inv.some((r) => r[I.status] === x));
   const opts = (list, cur = "") => (Array.isArray(list) ? list : []).map((c) => `<option ${String(c) === String(cur) ? "selected" : ""}>${esc(c)}</option>`).join("");
+  // Acquisition source, PO number and grant (only those the layer has); kept by "Save & add another".
+  const funding = [
+    { id: "ai-acq", f: I.acquisition, label: "Acquisition source", key: "acquisition", choices: CONFIG.ACQUISITIONS || [] },
+    { id: "ai-po", f: I.poNumber, label: "PO number", key: "po" },
+    { id: "ai-grant", f: I.grant, label: "Grant", key: "grant" },
+  ].filter((x) => hasInvField(x.f));
   const m = openModal({
     title: "Add item",
     body: `
@@ -51,8 +57,9 @@ function buildAddItem(prefill) {
       </div>
       <label>Region<select id="ai-region"><option value="">—</option>${opts(regionOptions(), prefill.region || "")}</select><span class="hint">Fills in the office address and map pin</span></label>
       ${ownerOptions().length ? `<label>Property owner<select id="ai-owner"><option value="">(not set)</option>${ownerOptions().map((o) => `<option value="${esc(o.code)}" ${String(prefill.owner || "") === String(o.code) ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select><span class="hint">The section responsible for this item. Its property owners can assign it.</span></label>` : ""}
+      ${funding.length ? `<div class="two-col">${funding.map((x) => `<label>${esc(x.label)}${invFieldControl(x.f, prefill[x.key] || "", `id="${x.id}"`, x.choices)}</label>`).join("")}</div>` : ""}
       <label>Photo<input type="file" id="ai-photo" accept="image/*" multiple /></label>
-      <details class="more"><summary>More details (status, part number, IMEI, color, cost, acquisition, description, location)</summary>
+      <details class="more"><summary>More details (status, part number, IMEI, color, cost, description, location)</summary>
         <label style="margin-top:.6rem">Status<select id="ai-status">${opts(stats, prefill.status || "Active")}</select></label>
         <label id="ai-reason-row" hidden>Status change details<select id="ai-reason"><option value="">—</option>${opts(CONFIG.STATUS_REASONS || [])}</select></label>
         <div class="two-col">
@@ -61,7 +68,6 @@ function buildAddItem(prefill) {
           <label>Color<input id="ai-color" /></label>
           <label>Cost<input id="ai-cost" type="number" step="0.01" min="0" /></label>
         </div>
-        <label>Acquisition type<select id="ai-acq"><option value="">—</option>${opts(CONFIG.ACQUISITIONS || [])}</select></label>
         <label>Description<textarea id="ai-desc" rows="2"></textarea></label>
         <div id="ai-loc">${safeLocHTML()}</div>
       </details>
@@ -91,7 +97,7 @@ function buildAddItem(prefill) {
   m.el.querySelector("details.more").addEventListener("toggle", () => window.dispatchEvent(new Event("resize")));
 
   async function save(mm, again) {
-    const v = (id) => m.el.querySelector("#" + id).value.trim();
+    const v = (id) => (m.el.querySelector("#" + id)?.value ?? "").trim();
     const tag = v("ai-tag");
     if (!tag) throw new Error("Tag number is required.");
     if (!v("ai-item")) throw new Error("Item is required.");
@@ -105,7 +111,8 @@ function buildAddItem(prefill) {
       [I.receiving]: ymdToMs(v("ai-recv")), [I.quantity]: Math.max(1, parseInt(v("ai-qty"), 10) || 1),
     };
     if (/inactive/i.test(attrs[I.status]) && v("ai-reason")) attrs[I.statusReason] = v("ai-reason");
-    for (const [id, f] of [["ai-part", I.partNumber], ["ai-imei", I.imei], ["ai-color", I.color], ["ai-acq", I.acquisition]]) if (v(id)) attrs[f] = v(id);
+    for (const [id, f] of [["ai-part", I.partNumber], ["ai-imei", I.imei], ["ai-color", I.color]]) if (v(id)) attrs[f] = v(id);
+    for (const x of funding) if (v(x.id)) attrs[x.f] = invFieldValue(x.f, v(x.id));
     if (v("ai-cost")) attrs[I.cost] = Number(v("ai-cost"));
     if (m.el.querySelector("#ai-owner") && v("ai-owner")) attrs[I.propertyOwner] = v("ai-owner");
     let l = { attrs: {}, geometry: null };
@@ -121,7 +128,7 @@ function buildAddItem(prefill) {
     let row;
     try { [row] = await addInventory([{ attrs, geometry }]); }
     catch (e) { // a field the live layer doesn't have: drop the optional ones the error names and retry once
-      const optional = [I.statusReason, I.partNumber, I.imei, I.color, I.acquisition, I.cost, I.propertyOwner, I.quantity].filter(Boolean);
+      const optional = [I.statusReason, I.partNumber, I.imei, I.color, I.acquisition, I.poNumber, I.grant, I.cost, I.propertyOwner, I.quantity].filter(Boolean);
       const bad = optional.filter((f) => attrs[f] !== undefined && new RegExp(`\\b${f}\\b`, "i").test(String(e.message)));
       if (!bad.length) throw e;
       bad.forEach((f) => delete attrs[f]);
@@ -135,7 +142,7 @@ function buildAddItem(prefill) {
     const assign = m.el.querySelector("#ai-assign").checked;
     toast(`Added ${tag}.${photoErr ? " (Photo failed: " + photoErr + ")" : ""}`, photoErr ? "error" : "success");
     S.actions.refresh();
-    const keep = { item: v("ai-item"), make: v("ai-make"), model: v("ai-model"), status: v("ai-status"), receiving: v("ai-recv"), quantity: v("ai-qty"), owner: m.el.querySelector("#ai-owner") ? v("ai-owner") : "", region: v("ai-region") };
+    const keep = { item: v("ai-item"), make: v("ai-make"), model: v("ai-model"), status: v("ai-status"), receiving: v("ai-recv"), quantity: v("ai-qty"), owner: m.el.querySelector("#ai-owner") ? v("ai-owner") : "", region: v("ai-region"), ...Object.fromEntries(funding.map((x) => [x.key, v(x.id)])) };
     m.close();
     if (assign) openAssignDialog([row]);
     else if (again) openAddItem(keep);

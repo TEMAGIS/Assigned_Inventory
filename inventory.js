@@ -10,7 +10,7 @@ import { esc, $, matchesSearch, debounce, toCSV, downloadText } from "./shared/u
 import { toast, confirmDialog } from "./shared/ui.js";
 import {
   S, I, U, fullName, personName, userById, itemTitle, itemMakeModel, placeText, groupsFor, realInv,
-  isRetired, needsAttention, categoryOptions, sectionOptions, regionOptions, fmtYmd, msToYmd, initials, ownerName, ownerOptions,
+  isRetired, needsAttention, categoryOptions, sectionOptions, regionOptions, fmtYmd, msToYmd, initials, ownerName, ownerOptions, hasInvField, invFieldText,
 } from "./state.js";
 import { canAddInventory, canBulkImport, isLimitedUser, canEditOthers, canMobilizeAny } from "./permissions.js";
 import { openMobilizeDialog, openMobilizationDialog, mobilizeEnabled, activeDeployment, depLabel, mobilizedCount } from "./mobilize.js";
@@ -107,7 +107,7 @@ function filtered() {
       if (F.owner === "__none") { if (o) return false; } else if (o !== F.owner.trim().toLowerCase()) return false;
     }
     if (F.section) { const u = userById(r[I.assignedTo]); if (!u || u[U.section] !== F.section) return false; }
-    if (F.q && !matchesSearch([r[I.tag], r[I.serial], r[I.item], r[I.make], r[I.model], r[I.category], r[I.description], r[I.place], r[I.room], personName(r[I.assignedTo]), ownerName(r[I.propertyOwner])], F.q)) return false;
+    if (F.q && !matchesSearch([r[I.tag], r[I.serial], r[I.item], r[I.make], r[I.model], r[I.category], r[I.description], r[I.place], r[I.room], I.poNumber && r[I.poNumber], I.grant && r[I.grant], personName(r[I.assignedTo]), ownerName(r[I.propertyOwner])], F.q)) return false;
     return true;
   });
 }
@@ -241,6 +241,9 @@ function exportCsv() {
     { label: "Tag", get: (r) => r[I.tag] }, { label: "Serial", get: (r) => r[I.serial] }, { label: "Category", get: (r) => r[I.category] },
     { label: "Item", get: (r) => r[I.item] }, { label: "Make", get: (r) => r[I.make] }, { label: "Model", get: (r) => r[I.model] },
     { label: "Status", get: (r) => r[I.status] }, { label: "Description", get: (r) => r[I.description] },
+    ...(hasInvField(I.acquisition) ? [{ label: "Acquisition source", get: (r) => invFieldText(I.acquisition, r[I.acquisition]) }] : []),
+    ...(hasInvField(I.poNumber) ? [{ label: "PO number", get: (r) => r[I.poNumber] }] : []),
+    ...(hasInvField(I.grant) ? [{ label: "Grant", get: (r) => invFieldText(I.grant, r[I.grant]) }] : []),
     { label: "Assigned To (Edison ID)", get: (r) => r[I.assignedTo] }, { label: "Assigned To", get: (r) => personName(r[I.assignedTo]) },
     { label: "Date Assigned", get: (r) => msToYmd(r[I.dateAssigned]) },
     { label: "Last photo audit", get: (r) => (lastAudit(r, I.tag) ? fmtYmd(lastAudit(r, I.tag)._when) : "") },

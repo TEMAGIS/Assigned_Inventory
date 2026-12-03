@@ -13,7 +13,7 @@
 import { CONFIG } from "./config.js";
 import { esc, parseCSV, toCSV, downloadText, $ } from "./shared/util.js";
 import { openModal, toast } from "./shared/ui.js";
-import { S, I, U, regionPreset, regionOptions, fullName, userById, isUserActive, todayYmd, ymdToMs, msToYmd, personName, itemTitle } from "./state.js";
+import { S, I, U, regionPreset, regionOptions, fullName, userById, isUserActive, todayYmd, ymdToMs, msToYmd, personName, itemTitle, hasInvField, invFieldValue } from "./state.js";
 import { addInventory, updateInventory, addUsers, updateUsers, userAttrs, presetFor } from "./edits.js";
 import { logActivity } from "./activity.js";
 import { validateUser } from "./people.js";
@@ -89,8 +89,12 @@ const ITEM_COLS = [
   { f: "region", names: ["region"] },
   { f: "place", names: ["building", "placename", "place", "location"] },
   { f: "room", names: ["room"] },
+  { f: "acquisition", names: ["acquisition", "acquisitionsource", "acquisitiontype", "source"] },
+  { f: "po", names: ["po", "ponumber", "pono", "purchaseorder", "purchaseordernumber"] },
+  { f: "grant", names: ["grant", "grantname", "grantnumber"] },
 ];
-const ITEM_ATTR = { tag: I.tag, item: I.item, category: I.category, make: I.make, model: I.model, serial: I.serial, status: I.status, description: I.description, region: I.region, place: I.place, room: I.room };
+// A getter, because the acquisition / PO / grant field names are only known once the layer is read.
+const itemAttr = () => ({ tag: I.tag, item: I.item, category: I.category, make: I.make, model: I.model, serial: I.serial, status: I.status, description: I.description, region: I.region, place: I.place, room: I.room, acquisition: I.acquisition, po: I.poNumber, grant: I.grant });
 
 function resolveAssignee(text) {
   const v = String(text || "").trim();
@@ -109,7 +113,8 @@ function buildItemsPlan(text) {
   if (grid.length < 2) throw new Error("That file has no data rows.");
   const header = grid[0].map(norm);
   const col = {};
-  ITEM_COLS.forEach((c) => { const i = pick(header, c.names); if (i >= 0) col[c.f] = i; });
+  const ITEM_ATTR = itemAttr();
+  ITEM_COLS.forEach((c) => { const i = pick(header, c.names); if (i >= 0 && hasInvField(ITEM_ATTR[c.f])) col[c.f] = i; });
   const assignCol = pick(header, ["assignedto", "assignedtoedisonid", "assignee", "edisonid", "assignedtoemail", "person"]);
   const dateCol = pick(header, ["dateassigned", "assigneddate"]);
   if (col.tag === undefined) throw new Error('The file needs a "Tag" column.');
@@ -139,7 +144,7 @@ function buildItemsPlan(text) {
     for (const c of ITEM_COLS) {
       if (c.f === "tag" || col[c.f] === undefined) continue;
       const v = cell(c.f);
-      if (!existing || String(existing[ITEM_ATTR[c.f]] ?? "").trim() !== v) { if (existing || v) attrs[ITEM_ATTR[c.f]] = v; if (existing) notes.push(c.f); }
+      if (!existing || String(existing[ITEM_ATTR[c.f]] ?? "").trim() !== v) { if (existing || v) attrs[ITEM_ATTR[c.f]] = invFieldValue(ITEM_ATTR[c.f], v); if (existing) notes.push(c.f); }
     }
     let geometry;
     if (attrs[I.region] && regionPreset(attrs[I.region]) && (!existing || !existing[I.address])) {
@@ -219,8 +224,8 @@ async function applyItems(plan) {
 export function openImportItems() {
   importDialog({
     title: "Import items from CSV",
-    hint: "Adds new items only; tags already in inventory are skipped, never updated. Columns: <b>Tag</b> (required), Item, Category, Make, Model, Serial, Status, Description, Assigned To (Edison ID or email), Date Assigned, Region, Building, Room.",
-    template: toCSV([{}], ["Tag", "Item", "Category", "Make", "Model", "Serial", "Status", "Description", "Assigned To", "Date Assigned", "Region", "Building", "Room"].map((l) => ({ label: l, get: () => "" }))),
+    hint: "Adds new items only; tags already in inventory are skipped, never updated. Columns: <b>Tag</b> (required), Item, Category, Make, Model, Serial, Status, Description, Assigned To (Edison ID or email), Date Assigned, Region, Building, Room, Acquisition Source, PO Number, Grant.",
+    template: toCSV([{}], ["Tag", "Item", "Category", "Make", "Model", "Serial", "Status", "Description", "Assigned To", "Date Assigned", "Region", "Building", "Room", "Acquisition Source", "PO Number", "Grant"].map((l) => ({ label: l, get: () => "" }))),
     templateName: "assigned-inventory-items-template.csv",
     build: buildItemsPlan, summary: itemSummary, previewRows: itemPreview, apply: applyItems, applyLabel: "Apply",
   });

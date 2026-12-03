@@ -10,7 +10,7 @@ A redesign of the Assigned Inventory Editor in the style of TEMAzon: a scannable
 | Assign many | one at a time | tick rows → **Assign N to…** (also bulk **Return**) |
 | Transfer / return | edit the assignee field | **Transfer** and **Return** buttons, each recorded in history |
 | Scan a tag | – | "Scan / type tag ↵" box opens the right dialog (offers to add an unknown tag) |
-| Add an item | full form | dialog matching the Survey123 form: tag, item, make, model and reception date required; category is set to Non-Consumables automatically; quantity (1), status (Active/Inactive + reason), property owner, cost and acquisition under More details; the next tag is suggested; **Save & add another** keeps make/model; optional "assign right after" |
+| Add an item | full form | dialog matching the Survey123 form: tag, item, make, model and reception date required; category is set to Non-Consumables automatically; quantity (1), status (Active/Inactive + reason), property owner, acquisition source, PO number and grant (each shown only if the layer has that field; matched by name or alias at start-up, see `INV_FIELD_MATCH` in `config.js`); cost under More details; the next tag is suggested; **Save & add another** keeps make/model; optional "assign right after" |
 | Add a user | five typed fields + IDs | optional ArcGIS account search fills name/email; role defaults to Non-Manager; duplicate Edison ID / email blocked |
 | Who has what | filter by section | **People** tab: pick a person → everything they hold, with Return buttons; warning when an inactive person still holds items |
 | History | none in the app | per-item timeline in the item drawer + **Activity** tab (filter, search, export CSV) |
@@ -36,7 +36,9 @@ The top level is the **Logistics Inventory Management team**, shown in the app a
 | Confirm / "I don't have this" | own items | own items | own items | own items |
 | Add users, import, settings, corrections | yes | no | no | no |
 
-A Manager sees inventory and who has confirmed it, but changes nothing unless they are also a property owner. ArcGIS sharing is the real access boundary; these rules decide what the screen *offers*.
+A Manager sees inventory and who has confirmed it, but changes nothing unless they are also a property owner.
+
+**App administrators.** An ArcGIS Online org administrator (`APP_ADMIN_ORG_ROLES` in `config.js`) gets in as an Inventory Administrator even with no active record in the Users layer. The app uses a stand-in record that is never saved, so they do not appear in People or assignee lists. Their changes are logged under their ArcGIS name. Set the list to `[]` to turn this off. ArcGIS sharing is the real access boundary; these rules decide what the screen *offers*.
 
 ## The history log — no webhook needed
 

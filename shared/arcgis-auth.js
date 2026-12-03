@@ -217,6 +217,15 @@ export async function fetchProfile() {
   return { fullName: TOKEN.fullName, email: TOKEN.email, username: TOKEN.username, role: TOKEN.role };
 }
 
+/** The signed-in account's ArcGIS role (org_admin, org_publisher, org_user …), always fetched fresh, never cached. */
+export async function fetchOrgRole() {
+  if (!TOKEN) return null;
+  const url = `${CONFIG.ARCGIS_PORTAL_URL}/sharing/rest/community/self?f=json&token=${encodeURIComponent(TOKEN.accessToken)}`;
+  const data = await (await fetch(url)).json();
+  if (data.error) throw new Error(data.error.message || "Could not read your ArcGIS role");
+  return data.role || null;
+}
+
 /**
  * Call once on page load. Handles a `?code=...` redirect (as popup: relay to
  * opener and close; as top-level app: exchange the code) and loads any stored token.

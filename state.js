@@ -1,6 +1,7 @@
 // Shared in-memory state + small helpers used by every module.
 import { CONFIG } from "./config.js";
 import { editableGroups } from "./permissions.js";
+import { esc } from "./shared/util.js";
 
 export const I = CONFIG.INV;
 export const U = CONFIG.USR;
@@ -19,6 +20,7 @@ export const S = {
   activity: { url: "", listsUrl: "", serviceUrl: "", rows: [], ready: false, error: "" },
   viewOnly: false, // true when the data comes from the view-only copies
   usersHasOwnerField: false,
+  invFields: new Map(), // Inventory layer fields by name (filled at start-up; empty if the schema couldn't be read)
   propertyOwners: [], // [{code, name}] from the Inventory layer's property_owner domain
   ownerDomainEditable: false,
   audit: { url: "", rows: [], byTag: new Map(), ready: false, error: "" },
@@ -46,6 +48,44 @@ export function reindexInv() {
 }
 
 // ---------- inventory ----------
+const SKIP_TYPES = /OID|GlobalID|Geometry|Date|Blob|Raster/;
+/** Finds the live field for each optional item field in CONFIG.INV_FIELD_MATCH (see config.js). */
+export function resolveOptionalInvFields(fields) {
+  S.invFields = new Map((fields || []).map((f) => [f.name, f]));
+  if (!S.invFields.size) return; // schema unreadable: keep the configured names
+  for (const [key, pattern] of Object.entries(CONFIG.INV_FIELD_MATCH || {})) {
+    if (S.invFields.has(I[key])) continue;
+    const re = new RegExp(pattern, "i");
+    const used = new Set(Object.entries(I).filter(([k]) => k !== key).map(([, v]) => v));
+    const hit = fields.find((f) => !used.has(f.name) && !SKIP_TYPES.test(f.type || "") && (re.test(f.name) || re.test(f.alias || "")));
+    console.info(`[schema check] Inventory "${key}": ${hit ? `using field ${hit.name} (${hit.alias || hit.name})` : `no field named ${I[key]} or matching /${pattern}/, so it is hidden`}`);
+    I[key] = hit ? hit.name : "";
+  }
+}
+/** True when the Inventory layer has this field (or the schema couldn't be read, so assume it does). */
+export const hasInvField = (f) => !!f && (!S.invFields.size || S.invFields.has(f));
+const isNumericField = (f) => /Integer|Double|Single/.test(S.invFields.get(f)?.type || "");
+/** Converts a form value to what the field stores ("" → null for number fields). */
+export const invFieldValue = (f, v) => (isNumericField(f) ? (v === "" ? null : Number(v)) : v);
+/** A text box, or a dropdown when the field has a coded-value domain (or fallback choices are given). The current value is always kept. */
+export function invFieldControl(f, value, attrs, fallbackChoices = null) {
+  const info = S.invFields.get(f);
+  const cv = info?.domain?.codedValues;
+  const cur = value == null ? "" : String(value);
+  const list = cv ? cv.map((c) => ({ code: String(c.code), name: String(c.name) })) : fallbackChoices ? fallbackChoices.map((c) => ({ code: String(c), name: String(c) })) : null;
+  if (list) {
+    if (cur && !list.some((o) => o.code === cur)) list.push({ code: cur, name: cur });
+    return `<select ${attrs}><option value="">—</option>${list.map((o) => `<option value="${esc(o.code)}" ${o.code === cur ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
+  }
+  return `<input ${attrs} value="${esc(cur)}"${isNumericField(f) ? ' type="number"' : info?.length ? ` maxlength="${info.length}"` : ""} />`;
+}
+/** Display text for a field value (the coded-value name when the field has a domain). */
+export function invFieldText(f, value) {
+  if (value == null || value === "") return "";
+  const cv = S.invFields.get(f)?.domain?.codedValues;
+  const hit = cv && cv.find((c) => String(c.code) === String(value));
+  return hit ? String(hit.name) : String(value);
+}
 const INV_BLANK_FIELDS = [I.tag, I.serial, I.item, I.make, I.model, I.category, I.description];
 export const isBlankRow = (r) => INV_BLANK_FIELDS.every((f) => !String(r[f] || "").trim());
 export const isRetired = (r) => new RegExp(CONFIG.STATUS_RETIRED_PATTERN, "i").test(String(r[I.status] || ""));
