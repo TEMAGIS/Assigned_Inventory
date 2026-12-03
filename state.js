@@ -72,13 +72,33 @@ export function invFieldControl(f, value, attrs, fallbackChoices = null) {
   const info = S.invFields.get(f);
   const cv = info?.domain?.codedValues;
   const cur = value == null ? "" : String(value);
-  const list = cv ? cv.map((c) => ({ code: String(c.code), name: String(c.name) })) : fallbackChoices ? fallbackChoices.map((c) => ({ code: String(c), name: String(c) })) : null;
+  const list = cv ? dedupeChoices(f, cv, cur) : fallbackChoices ? fallbackChoices.map((c) => ({ code: String(c), name: String(c) })) : null;
   if (list) {
     if (cur && !list.some((o) => o.code === cur)) list.push({ code: cur, name: cur });
     return `<select ${attrs}><option value="">—</option>${list.map((o) => `<option value="${esc(o.code)}" ${o.code === cur ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
   }
   return `<input ${attrs} value="${esc(cur)}"${isNumericField(f) ? ' type="number"' : info?.length ? ` maxlength="${info.length}"` : ""} />`;
 }
+/**
+ * A domain can list the same label twice under different codes (e.g. after a Survey123 form was
+ * republished). Show each label once: the item's own code if it is one of them (so saving never
+ * changes it silently), otherwise the code most items already use.
+ */
+function dedupeChoices(f, codedValues, cur) {
+  const uses = new Map();
+  for (const r of S.inv) { const v = r[f]; if (v != null && v !== "") uses.set(String(v), (uses.get(String(v)) || 0) + 1); }
+  const byLabel = new Map();
+  for (const c of codedValues) {
+    const o = { code: String(c.code), name: String(c.name) };
+    const key = o.name.trim().toLowerCase();
+    const best = byLabel.get(key);
+    if (!best) { byLabel.set(key, o); continue; }
+    if (best.code === cur) continue;
+    if (o.code === cur || (uses.get(o.code) || 0) > (uses.get(best.code) || 0)) byLabel.set(key, o);
+  }
+  return [...byLabel.values()];
+}
+
 /** Display text for a field value (the coded-value name when the field has a domain). */
 export function invFieldText(f, value) {
   if (value == null || value === "") return "";
